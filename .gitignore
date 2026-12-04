@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# Build outputs
+dist/
+build/
+*.egg-info/
+*.tgz
+*.whl
+
+# Test & coverage
+coverage/
+.pytest_cache/
+.vitest/
+
+# OS & editor
+.DS_Store
+*.swp
+.idea/
+.vscode/

@@ -1,0 +1,129 @@
+{
+  "name": "offline-rag-lite",
+  "version": "0.1.0",
+  "description": "Zero-runtime-dependency hybrid BM25 + Int8 vector RAG engine for offline mobile chat, PWAs, and local-first apps with portable .rag snapshots.",
+  "license": "MIT",
+  "author": "Kotcherla Murali Krishna",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mkkotcherla/offline-rag-lite.git",
+    "directory": "packages/js"
+  },
+  "homepage": "https://github.com/mkkotcherla/offline-rag-lite#readme",
+  "bugs": {
+    "url": "https://github.com/mkkotcherla/offline-rag-lite/issues"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "keywords": [
+    "rag",
+    "offline",
+    "bm25",
+    "vector-search",
+    "int8",
+    "quantization",
+    "rrf",
+    "indexeddb",
+    "pwa",
+    "local-first",
+    "mobile",
+    "zero-dependency"
+  ],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./worker": {
+      "import": {
+        "types": "./dist/worker.d.mts",
+        "default": "./dist/worker.mjs"
+      },
+      "require": {
+        "types": "./dist/worker.d.cts",
+        "default": "./dist/worker.cjs"
+      }
+    },
+    "./react": {
+      "import": {
+        "types": "./dist/react.d.mts",
+        "default": "./dist/react.mjs"
+      },
+      "require": {
+        "types": "./dist/react.d.cts",
+        "default": "./dist/react.cjs"
+      }
+    },
+    "./vue": {
+      "import": {
+        "types": "./dist/vue.d.mts",
+        "default": "./dist/vue.mjs"
+      },
+      "require": {
+        "types": "./dist/vue.d.cts",
+        "default": "./dist/vue.cjs"
+      }
+    },
+    "./angular": {
+      "import": {
+        "types": "./dist/angular.d.mts",
+        "default": "./dist/angular.mjs"
+      },
+      "require": {
+        "types": "./dist/angular.d.cts",
+        "default": "./dist/angular.cjs"
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src tests",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "prepublishOnly": "npm run typecheck && npm run lint && npm run test && npm run build"
+  },
+  "peerDependencies": {
+    "@angular/core": ">=16.0.0",
+    "react": ">=18.0.0",
+    "vue": ">=3.3.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    },
+    "@angular/core": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.18.0",
+    "@types/node": "^26.6.11",
+    "eslint": "^9.18.0",
+    "fake-indexeddb": "^6.0.0",
+    "tsdown": "^0.15.12",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.20.0",
+    "vitest": "^3.0.4"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
