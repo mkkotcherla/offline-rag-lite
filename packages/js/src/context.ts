@@ -59,7 +59,8 @@ function trimLeadingOverlap(text: string, previousTexts: string[], minOverlapCha
 }
 
 /**
- * Escapes any closing boundary tag inside untrusted chunk text to prevent prompt breakout.
+ * Escapes any closing delimiter tag inside retrieved chunk text to preserve structural framing
+ * (structural context delimiters, not a complete prompt-injection defense).
  */
 function sanitizeBoundaryTag(text: string, tagName: string): string {
   const closingPattern = new RegExp(`</${tagName}>`, 'gi');
@@ -68,7 +69,7 @@ function sanitizeBoundaryTag(text: string, tagName: string): string {
 
 /**
  * Selects top-K chunks within a `maxTokens` budget, deduplicates overlapping chunks,
- * and wraps the resulting context in safe `<retrieved_context>` boundary tags.
+ * and wraps the resulting context in structural `<retrieved_context>` delimiters.
  */
 export function buildChatContext(
   results: SearchResult[],

@@ -73,36 +73,37 @@ Shipping retrieval-augmented generation inside mobile browsers, PWAs, Electron a
 
 ### 1. Hybrid BM25 + Int8 Quantized Vector Search + RRF
 
-- **Int8 Scalar Quantization:** Every `Float32` embedding is symmetrically quantized into signed 8-bit integers (`[-127, 127]`) with a single `float32` scale factor (`scale = max(|v|) / 127`). Cosine similarity runs directly over `Int8` arrays (positive scales cancel out), cutting vector heap memory by **~75%** while preserving cosine correlation within `< 0.01`.
-- **Built-in BM25 Lexical Scorer:** Tokenizes text while preserving exact alphanumeric codes (`ERR-404`, `SKU_123`) and their sub-parts, scoring with Okapi BM25 (`k1 = 1.5`, `b = 0.75`). In Python `SQLiteStorage`, `FTS5` is used automatically when available with a transparent pure-Python BM25 fallback.
-- **Reciprocal Rank Fusion (`RRF`, `k = 60`):** Merges lexical and vector rankings via $\text{RRF}(d) = \sum_i \frac{1}{k + \text{rank}_i(d)}$ without fragile score normalization. If no embedder is provided—or if `embed()` throws when a mobile device goes offline mid-chat—the engine automatically degrades to BM25-only retrieval (`fallbackToLexical: true`).
+- **Exact Quantized Cosine Similarity & Rounding Parity:** Every `Float32` embedding is symmetrically quantized into signed 8-bit integers (`[-127, 127]`) using an explicit `roundHalfAwayFromZero` / `round_half_away_from_zero` helper so Python and TypeScript produce **byte-for-byte identical** `.rag` snapshots. Each quantized vector's integer L2 norm $\|q_i\|_2 = \sqrt{\sum_{j=1}^d q_{i,j}^2}$ is precomputed and stored in Section `0x02`. At query time, exact quantized cosine similarity $S_{\cos}(i) = \frac{\sum_{j=1}^d q_{u,j} q_{i,j}}{\|\mathbf{q}_u\|_2 \|\mathbf{q}_i\|_2}$ cuts vector matrix memory by **~75%** vs `Float32` while handling zero-norm vectors safely without `NaN`.
+- **Precompiled BM25 Lexical Index:** Tokenizes text while preserving exact alphanumeric codes (`ERR-404`, `TAG-10042`, `ISO-2024`) and their sub-parts, storing the sorted lexical dictionary (Section `0x04`) and packed posting lists (Section `0x05`) directly in `.rag` snapshots for zero-re-tokenization hydration.
+- **Namespace-Filtered Reciprocal Rank Fusion (`RRF`, `k = 60`):** Filters candidate chunk IDs by logical `namespace` inside the scoring loop before ranking, merges lexical and vector ranks via $\text{RRF}(d) = \sum_i \frac{1}{k + \text{rank}_i(d)}$, and degrades gracefully to BM25-only retrieval when `queryEmbedding` / `embed()` is omitted or fails offline (`fallbackToLexical: true`).
 
-### 2. Portable `.rag` Binary Snapshot Format (`ORAG` v1)
+### 2. Portable `.rag` v2 Binary Wire Protocol (`ORAG` 7-Section Layout)
 
-Both TypeScript and Python implement the exact same Little-Endian binary layout so an index built in Python loads directly into mobile browser `IndexedDB` (and vice versa):
+Both TypeScript and Python implement an identical, deterministic, Little-Endian **7-section** binary wire protocol (`32`-byte fixed header + `96`-byte section directory + 6 typed sections):
 
-| Offset | Size | Field | Description |
-| --- | --- | --- | --- |
-| `0..4` | 4 bytes | Magic (`"ORAG"`) | Identifies `offline-rag-lite` snapshot |
-| `4` | 1 byte | Version (`0x01`) | Format version |
-| `5` | 1 byte | Quantization (`uint8`) | `0 = float32`, `1 = int8` |
-| `6..8` | 2 bytes | Dimensions (`uint16`) | Embedding dimensions (`0` for lexical-only) |
-| `8..12` | 4 bytes | Chunk Count (`uint32`) | Number of chunks in payload |
-| `12..44` | 32 bytes | SHA-256 Digest | Integrity checksum over payload `[44..EOF]` |
-| `44..EOF` | variable | Payload | Presence mask (`chunkCount` bytes) + packed `Int8`/`Float32` matrix + `float32` scales (if `int8`) + `uint32` length + UTF-8 JSON chunk metadata |
+| Section | Offset / Alignment | Contents |
+| --- | --- | --- |
+| **File Header** | `0..32` (32 bytes) | `"ORAG"`, version `0x02`, flags (`bit 0 = Int8`, `bit 1 = precompiled BM25`), `dims` (`uint16`), `chunkCount` (`uint32`), `sectionCount = 6` (`uint16`), `payloadLength` (`uint32`), reserved zero bytes |
+| **Section Directory** | `32..128` (`6 × 16` bytes) | 6 entries: `[sectionType: uint32, byteOffset: uint32, byteLength: uint32, elementCount: uint32]` |
+| **`0x01` Integrity Digest** | `128..160` (32 bytes) | SHA-256 digest over Sections `0x02..0x06` (**integrity verification against corruption**, not cryptographic authentication) |
+| **`0x02` Scales & Norms** | 8-byte aligned (`N × 8` bytes) | `Float32[N]` quantization scales + `Float32[N]` precomputed quantized vector L2 norms $\|q_i\|_2$ |
+| **`0x03` Vector Matrix** | 8-byte aligned | Packed `Int8[N × d]` or `Float32[N × d]` matrix |
+| **`0x04` BM25 Dictionary** | 8-byte aligned | Corpus `avgDocLength` (`float64`), `vocabSize`, UTF-8 term offset table, `uint32` document frequencies |
+| **`0x05` BM25 Postings** | 4-byte aligned | `uint16[N]` document lengths, posting offsets, packed `uint32` chunk indices + `uint16` term frequencies |
+| **`0x06` Cold Metadata & Text** | 4-byte aligned | Logical namespace table, `uint16[N]` chunk namespace IDs, and offset-indexed UTF-8 chunk records (`id`, `text`, canonical `metadata`) |
 
-Any single-bit corruption, truncation, or tampering causes `decodeSnapshot()` / `decode_snapshot()` to reject the file with `SnapshotError`.
+On `importSnapshot()`, both runtimes enforce `maxSnapshotBytes` (default `100 MiB`), validate magic bytes, version, non-overlapping section bounds, and exact lengths *before* allocating any `TypedArray` buffers, and verify the SHA-256 digest (`crypto.subtle.digest` in JS, `hashlib.sha256` in Python)—throwing `SnapshotIntegrityError` on mismatch.
 
-### 3. Mobile Storage & Memory Guards
+### 3. Cold-Tier Lazy Materialization & Mobile Memory Guards
 
-- **Hot/Cold Persistence:** `IndexedDBStorage` persists chunks on disk while active `Int8Array` vectors and BM25 tokens stay compact in memory (or inside a Web Worker via `offline-rag-lite/worker`).
-- **Browser Eviction & Quota Protection:** `IndexedDBStorage` automatically calls `navigator.storage.persist()` on init and checks `navigator.storage.estimate()` before writes exceeding `quotaCheckThresholdBytes` (default `64 KiB`), throwing `StorageQuotaError` instead of silently crashing.
-- **Bounded LRU Cache & Namespace Isolation:** Repeated queries hit an in-memory LRU cache (`maxCacheEntries: 100`), automatically invalidated on writes or `deleteNamespace(ns)`. Every query is strictly scoped to a single `namespace`.
-- **Deterministic Buffer Zeroing:** Calling `destroy({ wipeStorage?: boolean })` zeroes all tracked `Int8Array` buffers in place (`.fill(0)`), clears caches, and optionally wipes persistent IndexedDB or SQLite files.
+- **Zero-Full-Corpus-In-RAM Hydration:** When importing a `.rag` v2 snapshot into `IndexedDBStorage`, Section `0x06` is sliced chunk-by-chunk by byte offset and streamed into IndexedDB in bounded batches (`coldBatchSize: 500`) without duplicating the full raw corpus in JS heap. Only Sections `0x02..0x05` stay in the hot Worker RAM tier, and cold text is fetched from IndexedDB only for the final top-$K$ winning IDs.
+- **Browser Eviction & Quota Protection:** `IndexedDBStorage` auto-requests `navigator.storage.persist()` on init and checks `navigator.storage.estimate()` before large writes (≥ `64 KiB`), throwing `StorageQuotaError` when space is low.
+- **Logical Partitioning & Cache Hygiene:** Namespace filtering provides **logical partitioning** (not cryptographic tenant isolation). The bounded LRU query cache (`maxCacheEntries: 100`) is automatically cleared on `visibilitychange` when `document.hidden` becomes `true`.
+- **Deterministic Buffer Zeroing:** `destroy({ wipeStorage?: boolean })` zeroes all tracked `Int8Array` and `Float32Array` views via `.fill(0)`, clears caches, removes listeners, and optionally wipes IndexedDB or SQLite files.
 
 ### 4. Chat Context Token Budgeting (`buildChatContext`)
 
-`buildChatContext` / `build_chat_context` selects top-$K$ results within a configurable `maxTokens` budget (default `1500`), deduplicates exact/near-duplicate chunks (≥ 85% token Jaccard overlap) and trims overlapping chunk boundaries, escapes any literal `</retrieved_context>` sequences inside untrusted text to mitigate indirect prompt injection, and wraps the output in `<retrieved_context>...</retrieved_context>` tags.
+`buildChatContext` / `build_chat_context` selects top-$K$ results within `maxTokens` (default `1500`), deduplicates overlapping chunks, escapes literal `</retrieved_context>` sequences inside chunk text, and wraps output in `<retrieved_context>...</retrieved_context>` **structural context delimiters** (note: structural framing helps separate retrieved data from instructions, but is not a complete prompt-injection defense on its own).
 
 ---
 

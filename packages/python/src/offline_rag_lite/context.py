@@ -52,6 +52,7 @@ def _trim_leading_overlap(
 
 
 def _sanitize_boundary_tag(text: str, tag_name: str) -> str:
+    """Escape closing delimiter tags to preserve structural framing (not a complete prompt-injection defense)."""
     pattern = re.compile(rf"</{re.escape(tag_name)}>", re.IGNORECASE)
     return pattern.sub(f"<\\/{tag_name}>", text)
 
@@ -63,7 +64,7 @@ def build_chat_context(
     separator: str = DEFAULT_SEPARATOR,
     tag_name: str = DEFAULT_TAG_NAME,
 ) -> ChatContextResult:
-    """Select top-K chunks within a token budget, deduplicate overlaps, and wrap in boundary tags."""
+    """Select top-K chunks within a token budget, deduplicate overlaps, and wrap in structural context delimiters."""
     estimator = estimate_tokens or _default_estimate_tokens
     open_tag = f"<{tag_name}>"
     close_tag = f"</{tag_name}>"

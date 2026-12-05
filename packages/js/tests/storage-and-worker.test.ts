@@ -101,6 +101,37 @@ describe('IndexedDBStorage', () => {
 
     await rag.destroy({ wipeStorage: true });
   });
+
+  it('streams Section 0x06 cold records in bounded batches and fetches only top-K winners', async () => {
+    const srcRag = createOfflineRag();
+    const docs = Array.from({ length: 12 }, (_, i) => ({
+      id: `chunk-${i}`,
+      namespace: i % 2 === 0 ? 'even' : 'odd',
+      text: `Offline batch record ${i} with unique identifier ID-${1000 + i}.`,
+    }));
+    await srcRag.addDocuments(docs);
+    const snap = await srcRag.exportSnapshot();
+
+    const storage = new IndexedDBStorage({ dbName: `orag-stream-${Date.now()}` });
+    const putBatchSpy = vi.spyOn(storage, 'putColdBatch');
+    const getByKeysSpy = vi.spyOn(storage, 'getColdByKeys');
+
+    const destRag = createOfflineRag({ storage });
+    const imported = await destRag.importSnapshot(snap, { replace: true, coldBatchSize: 5 });
+    expect(imported).toBe(12);
+    // 12 records with batchSize 5 -> 3 bounded batch writes (5 + 5 + 2)
+    expect(putBatchSpy).toHaveBeenCalledTimes(3);
+
+    const hits = await destRag.search('ID-1004', { namespace: 'even', topK: 2 });
+    expect(hits.length).toBeGreaterThanOrEqual(1);
+    expect(hits.length).toBeLessThanOrEqual(2);
+    expect(hits[0]!.id).toBe('chunk-4');
+    // Only fetched winning key(s), never scanned all 12 records
+    expect(getByKeysSpy).toHaveBeenCalledTimes(1);
+    expect(getByKeysSpy.mock.calls[0]![0].length).toBeLessThanOrEqual(2);
+
+    await destRag.destroy({ wipeStorage: true });
+  });
 });
 
 describe('Web Worker client/host bridge', () => {

@@ -18,6 +18,13 @@ coverage/
 .pytest_cache/
 .vitest/
 
+# Temporary benchmark artifacts (keep latest.json)
+benchmarks/results/*.rag
+benchmarks/results/corpus_*.json
+benchmarks/results/queries_*.json
+benchmarks/results/parity_fixture.json
+benchmarks/results/python_results.json
+
 # OS & editor
 .DS_Store
 *.swp

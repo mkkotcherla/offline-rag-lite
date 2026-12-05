@@ -1,0 +1,223 @@
+{
+  "generated_at": "2026-12-05T05:00:32.385Z",
+  "node_version": "v20.19.4",
+  "python_version": "Python 3.12.8",
+  "cross_runtime_parity": {
+    "byte_identical": true,
+    "differing_bytes": 0,
+    "python_bytes_len": 91101,
+    "js_bytes_len": 91101,
+    "python_sha256": "d00981dfdaceda943c6e339347983bbe3933bcbf7c061eedae7f3b3a587e5009",
+    "js_sha256": "d00981dfdaceda943c6e339347983bbe3933bcbf7c061eedae7f3b3a587e5009",
+    "top5_ranking_exact_matches": "9/9"
+  },
+  "python": {
+    "runtime": "Python 3.12.8",
+    "dims": 384,
+    "warmup": 10,
+    "reps": 100,
+    "parity_python": {
+      "python_sha256": "d00981dfdaceda943c6e339347983bbe3933bcbf7c061eedae7f3b3a587e5009",
+      "python_bytes_len": 91101
+    },
+    "scales": [
+      {
+        "n_chunks": 5000,
+        "dims": 384,
+        "snapshot_bytes": {
+          "float32": 10206015,
+          "int8": 4446015,
+          "reduction_pct": 56.44
+        },
+        "memory_mb": {
+          "isolated_vector_matrix_float32_mb": 7.324,
+          "isolated_vector_matrix_int8_mb": 1.831,
+          "python_tracemalloc_current_mb": 14.087,
+          "python_tracemalloc_peak_mb": 14.651
+        },
+        "hydration_ms": 3300.02,
+        "query_latency_hybrid": {
+          "mean_ms": 117.564,
+          "p50_ms": 119.269,
+          "p95_ms": 124.625,
+          "ci95_ms": 1.098,
+          "n": 100
+        },
+        "retrieval_quality": {
+          "bm25_only": {
+            "recall_at_5": 0.6667,
+            "mrr_at_10": 0.6667,
+            "ndcg_at_10": 0.6667
+          },
+          "int8_only": {
+            "recall_at_5": 0.5667,
+            "mrr_at_10": 0.5402,
+            "ndcg_at_10": 0.5584
+          },
+          "orag_hybrid": {
+            "recall_at_5": 0.75,
+            "mrr_at_10": 0.6436,
+            "ndcg_at_10": 0.7218
+          },
+          "float32_only": {
+            "recall_at_5": 0.5667,
+            "mrr_at_10": 0.5402,
+            "ndcg_at_10": 0.5584
+          }
+        }
+      },
+      {
+        "n_chunks": 25000,
+        "dims": 384,
+        "snapshot_bytes": {
+          "float32": 50352114,
+          "int8": 21552114,
+          "reduction_pct": 57.2
+        },
+        "memory_mb": {
+          "isolated_vector_matrix_float32_mb": 36.621,
+          "isolated_vector_matrix_int8_mb": 9.155,
+          "python_tracemalloc_current_mb": 65.006,
+          "python_tracemalloc_peak_mb": 65.861
+        },
+        "hydration_ms": 16599.52,
+        "query_latency_hybrid": {
+          "mean_ms": 613.248,
+          "p50_ms": 621.257,
+          "p95_ms": 646.942,
+          "ci95_ms": 5.209,
+          "n": 100
+        },
+        "retrieval_quality": {}
+      },
+      {
+        "n_chunks": 50000,
+        "dims": 384,
+        "snapshot_bytes": {
+          "float32": 100386273,
+          "int8": 42786273,
+          "reduction_pct": 57.38
+        },
+        "memory_mb": {
+          "isolated_vector_matrix_float32_mb": 73.242,
+          "isolated_vector_matrix_int8_mb": 18.311,
+          "python_tracemalloc_current_mb": 128.293,
+          "python_tracemalloc_peak_mb": 129.63
+        },
+        "hydration_ms": 31894.48,
+        "query_latency_hybrid": {
+          "mean_ms": 1262.858,
+          "p50_ms": 1271.636,
+          "p95_ms": 1380.305,
+          "ci95_ms": 13.814,
+          "n": 100
+        },
+        "retrieval_quality": {}
+      }
+    ]
+  },
+  "javascript": {
+    "runtime": "Node.js v20.19.4",
+    "dims": 384,
+    "warmup": 10,
+    "reps": 100,
+    "scales": [
+      {
+        "n_chunks": 5000,
+        "dims": 384,
+        "snapshot_bytes": {
+          "float32": 10206015,
+          "int8": 4446015,
+          "reduction_pct": 56.44
+        },
+        "memory_mb": {
+          "isolated_vector_matrix_float32_mb": 7.324,
+          "isolated_vector_matrix_int8_mb": 1.831,
+          "js_heap_delta_mb": 0,
+          "js_heap_used_mb": 8.99,
+          "js_rss_mb": 89.559
+        },
+        "hydration_ms": 52.48,
+        "query_latency_hybrid": {
+          "mean_ms": 8.823,
+          "p50_ms": 9.36,
+          "p95_ms": 10.297,
+          "ci95_ms": 0.27,
+          "n": 100
+        },
+        "retrieval_quality": {
+          "bm25_only": {
+            "recall_at_5": 0.6667,
+            "mrr_at_10": 0.6667,
+            "ndcg_at_10": 0.6667
+          },
+          "int8_only": {
+            "recall_at_5": 0.5667,
+            "mrr_at_10": 0.5402,
+            "ndcg_at_10": 0.5584
+          },
+          "orag_hybrid": {
+            "recall_at_5": 0.75,
+            "mrr_at_10": 0.6436,
+            "ndcg_at_10": 0.7218
+          },
+          "float32_only": {
+            "recall_at_5": 0.5667,
+            "mrr_at_10": 0.5402,
+            "ndcg_at_10": 0.5584
+          }
+        }
+      },
+      {
+        "n_chunks": 25000,
+        "dims": 384,
+        "snapshot_bytes": {
+          "float32": 50352114,
+          "int8": 21552114,
+          "reduction_pct": 57.2
+        },
+        "memory_mb": {
+          "isolated_vector_matrix_float32_mb": 36.621,
+          "isolated_vector_matrix_int8_mb": 9.155,
+          "js_heap_delta_mb": 23.322,
+          "js_heap_used_mb": 27.522,
+          "js_rss_mb": 304.262
+        },
+        "hydration_ms": 217.14,
+        "query_latency_hybrid": {
+          "mean_ms": 59.595,
+          "p50_ms": 59.392,
+          "p95_ms": 82.55,
+          "ci95_ms": 2.859,
+          "n": 100
+        },
+        "retrieval_quality": {}
+      },
+      {
+        "n_chunks": 50000,
+        "dims": 384,
+        "snapshot_bytes": {
+          "float32": 100386273,
+          "int8": 42786273,
+          "reduction_pct": 57.38
+        },
+        "memory_mb": {
+          "isolated_vector_matrix_float32_mb": 73.242,
+          "isolated_vector_matrix_int8_mb": 18.311,
+          "js_heap_delta_mb": 34.874,
+          "js_heap_used_mb": 38.929,
+          "js_rss_mb": 563.961
+        },
+        "hydration_ms": 387.91,
+        "query_latency_hybrid": {
+          "mean_ms": 124.467,
+          "p50_ms": 131.995,
+          "p95_ms": 171.09,
+          "ci95_ms": 5.62,
+          "n": 100
+        },
+        "retrieval_quality": {}
+      }
+    ]
+  }
+}

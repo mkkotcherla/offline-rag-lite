@@ -1,4 +1,4 @@
-import type { DestroyOptions, StorageAdapter, StoredChunk } from '../types.js';
+import type { ColdChunkRecord, DestroyOptions, StorageAdapter, StoredChunk } from '../types.js';
 
 export class StorageQuotaError extends Error {
   constructor(message: string) {
@@ -27,14 +27,18 @@ interface IDBChunkRecord {
   bm25Tokens: string[];
   vectorInt8: Int8Array | null;
   vectorScale: number;
+  vectorNorm: number;
   vectorFloat32: Float32Array | null;
 }
 
 /**
- * Browser / PWA IndexedDB StorageAdapter with mobile storage guards:
+ * Browser / PWA IndexedDB StorageAdapter with cold-tier lazy materialization and mobile storage guards:
+ * - Supports bounded batch cold writes (`putColdBatch`) so Section 0x06 raw text is streamed without
+ *   holding the entire raw corpus in JS heap.
+ * - Supports targeted top-K cold fetches (`getColdByKeys`).
  * - Auto-requests `navigator.storage.persist()` when available.
- * - Checks `navigator.storage.estimate()` before large writes to prevent silent mobile eviction.
- * - Deterministic `destroy({ wipeStorage })` that zeroes in-memory references and optionally deletes the DB.
+ * - Checks `navigator.storage.estimate()` before large writes.
+ * - Deterministic `destroy({ wipeStorage })` that closes the handle and optionally deletes the DB.
  */
 export class IndexedDBStorage implements StorageAdapter {
   private readonly dbName: string;
@@ -81,6 +85,7 @@ export class IndexedDBStorage implements StorageAdapter {
           bm25Tokens: chunk.bm25Tokens,
           vectorInt8: chunk.vectorInt8 ? new Int8Array(chunk.vectorInt8) : null,
           vectorScale: chunk.vectorScale ?? 0,
+          vectorNorm: chunk.vectorNorm ?? 0,
           vectorFloat32: chunk.vectorFloat32 ? new Float32Array(chunk.vectorFloat32) : null,
         };
         store.put(record);
@@ -90,6 +95,86 @@ export class IndexedDBStorage implements StorageAdapter {
       tx.onerror = () => reject(tx.error ?? new Error('IndexedDB upsert transaction failed'));
       tx.onabort = () => reject(tx.error ?? new Error('IndexedDB upsert transaction aborted'));
     });
+  }
+
+  /**
+   * Writes a bounded batch of cold-tier text/metadata records directly into IndexedDB
+   * without duplicating vector matrices or holding the full corpus in JS heap.
+   */
+  async putColdBatch(records: ColdChunkRecord[]): Promise<void> {
+    if (records.length === 0) return;
+
+    let estimatedBytes = 0;
+    for (const r of records) {
+      estimatedBytes += r.text.length * 2 + 128;
+    }
+    if (estimatedBytes >= this.quotaCheckThresholdBytes) {
+      await this.assertSufficientQuota(estimatedBytes);
+    }
+
+    const db = await this.openDb();
+    await this.maybeRequestPersistence();
+
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(this.storeName, 'readwrite');
+      const store = tx.objectStore(this.storeName);
+
+      for (const r of records) {
+        const record: IDBChunkRecord = {
+          key: `${r.namespace}\u0000${r.id}`,
+          id: r.id,
+          namespace: r.namespace,
+          text: r.text,
+          metadata: r.metadata,
+          bm25Tokens: [],
+          vectorInt8: null,
+          vectorScale: 0,
+          vectorNorm: 0,
+          vectorFloat32: null,
+        };
+        store.put(record);
+      }
+
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('IndexedDB putColdBatch failed'));
+      tx.onabort = () => reject(tx.error ?? new Error('IndexedDB putColdBatch aborted'));
+    });
+  }
+
+  /**
+   * Fetches only the requested top-K cold records from IndexedDB in a single readonly transaction.
+   */
+  async getColdByKeys(
+    keys: Array<{ namespace: string; id: string }>
+  ): Promise<Map<string, ColdChunkRecord>> {
+    const out = new Map<string, ColdChunkRecord>();
+    if (keys.length === 0) return out;
+
+    const db = await this.openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(this.storeName, 'readonly');
+      const store = tx.objectStore(this.storeName);
+
+      for (const k of keys) {
+        const composite = `${k.namespace}\u0000${k.id}`;
+        const req = store.get(composite);
+        req.onsuccess = () => {
+          const row = req.result as IDBChunkRecord | undefined;
+          if (row) {
+            out.set(composite, {
+              id: row.id,
+              namespace: row.namespace,
+              text: row.text,
+              metadata: row.metadata,
+            });
+          }
+        };
+      }
+
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('IndexedDB getColdByKeys failed'));
+    });
+    return out;
   }
 
   async getAll(namespace?: string): Promise<StoredChunk[]> {
@@ -113,6 +198,7 @@ export class IndexedDBStorage implements StorageAdapter {
             bm25Tokens: r.bm25Tokens,
             vectorInt8: r.vectorInt8 ? new Int8Array(r.vectorInt8) : null,
             vectorScale: r.vectorScale,
+            vectorNorm: r.vectorNorm ?? 0,
             vectorFloat32: r.vectorFloat32 ? new Float32Array(r.vectorFloat32) : null,
           }))
         );
@@ -231,12 +317,8 @@ export class IndexedDBStorage implements StorageAdapter {
         return;
       }
       const estimate = await storageManager.estimate();
-      if (
-        typeof estimate.quota === 'number' &&
-        typeof estimate.usage === 'number'
-      ) {
+      if (typeof estimate.quota === 'number' && typeof estimate.usage === 'number') {
         const remaining = estimate.quota - estimate.usage;
-        // Require a 1.25x safety margin for IndexedDB B-tree overhead
         const needed = Math.ceil(requiredBytes * 1.25);
         if (remaining < needed) {
           throw new StorageQuotaError(
@@ -246,7 +328,6 @@ export class IndexedDBStorage implements StorageAdapter {
       }
     } catch (err) {
       if (err instanceof StorageQuotaError) throw err;
-      // Ignore non-quota errors from estimate() in restricted contexts
     }
   }
 

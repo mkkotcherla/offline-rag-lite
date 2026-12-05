@@ -115,3 +115,21 @@ export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
   }
   return diff === 0;
 }
+
+/**
+ * Computes SHA-256 using native Web Crypto (`crypto.subtle.digest`) when available,
+ * falling back to the pure-TS implementation in environments without `crypto.subtle`.
+ * Used for integrity verification against corruption (not cryptographic authentication).
+ */
+export async function sha256Async(data: Uint8Array): Promise<Uint8Array> {
+  const subtle = globalThis.crypto?.subtle;
+  if (subtle && typeof subtle.digest === 'function') {
+    const view =
+      data.byteOffset === 0 && data.byteLength === data.buffer.byteLength
+        ? (data.buffer as ArrayBuffer)
+        : data.slice().buffer;
+    const digestBuf = await subtle.digest('SHA-256', view);
+    return new Uint8Array(digestBuf);
+  }
+  return sha256(data);
+}

@@ -6,10 +6,10 @@ import sqlite3
 from abc import ABC, abstractmethod
 from array import array
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from .bm25 import tokenize
-from .types import StoredChunk
+from .types import ColdChunkRecord, StoredChunk
 
 
 def _zero_array(buf: Optional[array]) -> None:
@@ -27,6 +27,11 @@ class StorageAdapter(ABC):
     @abstractmethod
     def get_all(self, namespace: Optional[str] = None) -> List[StoredChunk]:
         raise NotImplementedError
+
+    def get_cold_by_keys(
+        self, keys: Sequence[Tuple[str, str]]
+    ) -> Dict[Tuple[str, str], ColdChunkRecord]:
+        return {}
 
     @abstractmethod
     def delete_namespace(self, namespace: str) -> int:
@@ -52,10 +57,10 @@ class StorageAdapter(ABC):
 
 
 class MemoryStorage(StorageAdapter):
-    """In-memory StorageAdapter with deterministic Int8 buffer zeroing on destroy()."""
+    """In-memory StorageAdapter with deterministic Int8 / Float32 buffer zeroing on destroy()."""
 
     def __init__(self) -> None:
-        self._store: Dict[tuple[str, str], StoredChunk] = {}
+        self._store: Dict[Tuple[str, str], StoredChunk] = {}
 
     def upsert(self, chunks: Sequence[StoredChunk]) -> None:
         for chunk in chunks:
@@ -65,6 +70,18 @@ class MemoryStorage(StorageAdapter):
         if namespace is None:
             return list(self._store.values())
         return [c for c in self._store.values() if c.namespace == namespace]
+
+    def get_cold_by_keys(
+        self, keys: Sequence[Tuple[str, str]]
+    ) -> Dict[Tuple[str, str], ColdChunkRecord]:
+        out: Dict[Tuple[str, str], ColdChunkRecord] = {}
+        for k in keys:
+            c = self._store.get(k)
+            if c is not None:
+                out[k] = ColdChunkRecord(
+                    id=c.id, namespace=c.namespace, text=c.text, metadata=c.metadata
+                )
+        return out
 
     def delete_namespace(self, namespace: str) -> int:
         keys = [k for k in self._store if k[0] == namespace]
@@ -114,6 +131,7 @@ class SQLiteStorage(StorageAdapter):
                     bm25_tokens_json TEXT NOT NULL,
                     vector_int8 BLOB,
                     vector_scale REAL NOT NULL DEFAULT 0.0,
+                    vector_norm REAL NOT NULL DEFAULT 0.0,
                     vector_float32 BLOB,
                     PRIMARY KEY (namespace, id)
                 )
@@ -150,8 +168,8 @@ class SQLiteStorage(StorageAdapter):
                 self._conn.execute(
                     """
                     INSERT OR REPLACE INTO chunks
-                    (namespace, id, text, metadata_json, bm25_tokens_json, vector_int8, vector_scale, vector_float32)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    (namespace, id, text, metadata_json, bm25_tokens_json, vector_int8, vector_scale, vector_norm, vector_float32)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         c.namespace,
@@ -161,6 +179,7 @@ class SQLiteStorage(StorageAdapter):
                         json.dumps(c.bm25_tokens, ensure_ascii=False),
                         v_int8,
                         float(c.vector_scale),
+                        float(c.vector_norm),
                         v_f32,
                     ),
                 )
@@ -174,19 +193,37 @@ class SQLiteStorage(StorageAdapter):
                         (c.namespace, c.id, " ".join(c.bm25_tokens)),
                     )
 
+    def get_cold_by_keys(
+        self, keys: Sequence[Tuple[str, str]]
+    ) -> Dict[Tuple[str, str], ColdChunkRecord]:
+        out: Dict[Tuple[str, str], ColdChunkRecord] = {}
+        for ns, cid in keys:
+            row = self._conn.execute(
+                "SELECT text, metadata_json FROM chunks WHERE namespace = ? AND id = ?",
+                (ns, cid),
+            ).fetchone()
+            if row is not None:
+                out[(ns, cid)] = ColdChunkRecord(
+                    id=cid,
+                    namespace=ns,
+                    text=row[0],
+                    metadata=json.loads(row[1]),
+                )
+        return out
+
     def get_all(self, namespace: Optional[str] = None) -> List[StoredChunk]:
         if namespace is None:
             rows = self._conn.execute(
-                "SELECT namespace, id, text, metadata_json, bm25_tokens_json, vector_int8, vector_scale, vector_float32 FROM chunks"
+                "SELECT namespace, id, text, metadata_json, bm25_tokens_json, vector_int8, vector_scale, vector_norm, vector_float32 FROM chunks"
             ).fetchall()
         else:
             rows = self._conn.execute(
-                "SELECT namespace, id, text, metadata_json, bm25_tokens_json, vector_int8, vector_scale, vector_float32 FROM chunks WHERE namespace = ?",
+                "SELECT namespace, id, text, metadata_json, bm25_tokens_json, vector_int8, vector_scale, vector_norm, vector_float32 FROM chunks WHERE namespace = ?",
                 (namespace,),
             ).fetchall()
 
         out: List[StoredChunk] = []
-        for ns, cid, text, meta_json, tok_json, v_int8_blob, v_scale, v_f32_blob in rows:
+        for ns, cid, text, meta_json, tok_json, v_int8_blob, v_scale, v_norm, v_f32_blob in rows:
             v_int8: Optional[array] = None
             if v_int8_blob is not None:
                 v_int8 = array("b")
@@ -204,6 +241,7 @@ class SQLiteStorage(StorageAdapter):
                     bm25_tokens=json.loads(tok_json),
                     vector_int8=v_int8,
                     vector_scale=float(v_scale),
+                    vector_norm=float(v_norm),
                     vector_float32=v_f32,
                 )
             )
@@ -215,7 +253,6 @@ class SQLiteStorage(StorageAdapter):
         query_tokens = list(dict.fromkeys(tokenize(query)))
         if not query_tokens:
             return {}
-        # Quote each token to safely handle hyphens/special chars in FTS5 syntax
         fts_query = " OR ".join('"' + tok.replace('"', '""') + '"' for tok in query_tokens)
         try:
             rows = self._conn.execute(
@@ -229,11 +266,11 @@ class SQLiteStorage(StorageAdapter):
         except sqlite3.OperationalError:
             return None
 
-        # SQLite FTS5 bm25() returns negative scores where more negative = better match.
-        # Convert to positive scores where higher = better match.
         scores: Dict[str, float] = {}
         for cid, rank in rows:
-            scores[str(cid)] = -float(rank) + 1e-6 if float(rank) <= 0 else 1.0 / (1.0 + float(rank))
+            scores[str(cid)] = (
+                -float(rank) + 1e-6 if float(rank) <= 0 else 1.0 / (1.0 + float(rank))
+            )
         return scores
 
     def delete_namespace(self, namespace: str) -> int:

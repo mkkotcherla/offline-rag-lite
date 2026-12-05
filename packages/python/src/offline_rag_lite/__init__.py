@@ -1,29 +1,46 @@
-"""offline-rag-lite: Zero-dependency hybrid BM25 + Int8 vector RAG engine."""
+"""offline-rag-lite: Zero-dependency hybrid BM25 + Int8 quantized vector RAG engine."""
 
 from .bm25 import score_bm25, tokenize
 from .chunker import chunk_text
 from .context import build_chat_context
 from .engine import OfflineRag
 from .quantize import (
+    compute_float32_norm,
+    compute_int8_norm,
     cosine_similarity_float32,
     cosine_similarity_int8,
     dequantize_int8,
     dot_product_int8,
     quantize_int8,
+    round_half_away_from_zero,
 )
 from .snapshot import (
-    QUANT_FLOAT32,
-    QUANT_INT8,
+    DEFAULT_MAX_SNAPSHOT_BYTES,
+    FLAG_HAS_BM25,
+    FLAG_INT8,
+    SECTION_BM25_DICT,
+    SECTION_BM25_POSTINGS,
+    SECTION_COLD_METADATA,
+    SECTION_SCALES_NORMS,
+    SECTION_SHA256,
+    SECTION_VECTOR_MATRIX,
+    SNAPSHOT_DIRECTORY_BYTES,
     SNAPSHOT_HEADER_BYTES,
     SNAPSHOT_MAGIC,
+    SNAPSHOT_PREFIX_BYTES,
+    SNAPSHOT_SECTION_COUNT,
+    SNAPSHOT_SECTION_ENTRY_BYTES,
     SNAPSHOT_VERSION,
     DecodedSnapshot,
+    HotSnapshotIndex,
+    SectionDirectoryEntry,
     SnapshotError,
+    SnapshotIntegrityError,
     decode_snapshot,
     encode_snapshot,
 )
 from .storage import MemoryStorage, SQLiteStorage, StorageAdapter
-from .types import ChatContextResult, EmbedFunction, SearchResult, StoredChunk
+from .types import ChatContextResult, ColdChunkRecord, EmbedFunction, SearchResult, StoredChunk
 
 __version__ = "0.1.0"
 
@@ -37,12 +54,29 @@ __all__ = [
     "encode_snapshot",
     "decode_snapshot",
     "DecodedSnapshot",
+    "HotSnapshotIndex",
+    "SectionDirectoryEntry",
     "SnapshotError",
+    "SnapshotIntegrityError",
     "SNAPSHOT_MAGIC",
     "SNAPSHOT_VERSION",
     "SNAPSHOT_HEADER_BYTES",
-    "QUANT_FLOAT32",
-    "QUANT_INT8",
+    "SNAPSHOT_SECTION_COUNT",
+    "SNAPSHOT_SECTION_ENTRY_BYTES",
+    "SNAPSHOT_DIRECTORY_BYTES",
+    "SNAPSHOT_PREFIX_BYTES",
+    "FLAG_INT8",
+    "FLAG_HAS_BM25",
+    "SECTION_SHA256",
+    "SECTION_SCALES_NORMS",
+    "SECTION_VECTOR_MATRIX",
+    "SECTION_BM25_DICT",
+    "SECTION_BM25_POSTINGS",
+    "SECTION_COLD_METADATA",
+    "DEFAULT_MAX_SNAPSHOT_BYTES",
+    "round_half_away_from_zero",
+    "compute_int8_norm",
+    "compute_float32_norm",
     "quantize_int8",
     "dequantize_int8",
     "dot_product_int8",
@@ -51,6 +85,7 @@ __all__ = [
     "tokenize",
     "score_bm25",
     "StoredChunk",
+    "ColdChunkRecord",
     "SearchResult",
     "ChatContextResult",
     "EmbedFunction",
