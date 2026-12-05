@@ -1,6 +1,6 @@
 {
   "name": "offline-rag-lite",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Zero-runtime-dependency hybrid BM25 + Int8 vector RAG engine for offline mobile chat, PWAs, and local-first apps with portable .rag snapshots.",
   "license": "MIT",
   "author": "Kotcherla Murali Krishna",

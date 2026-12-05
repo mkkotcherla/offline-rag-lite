@@ -42,7 +42,7 @@ from .snapshot import (
 from .storage import MemoryStorage, SQLiteStorage, StorageAdapter
 from .types import ChatContextResult, ColdChunkRecord, EmbedFunction, SearchResult, StoredChunk
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "OfflineRag",
